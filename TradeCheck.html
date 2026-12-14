@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>TradeCheck | Find the first difference in two backtest CSVs</title>
+<style>
+:root{--ink:#122643;--line:#d4ddd9;--muted:#506271;--accent:#10664e;--wash:#e2f6eb}
+*{box-sizing:border-box}
+body{background:#f6f8f7;color:var(--ink);font:1rem/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0}
+main{max-width:64rem;margin:auto;padding:0 4% 3rem}
+header,.split,.wordmark,.pick,.bottom{display:flex;align-items:center;justify-content:space-between;gap:.8rem}
+header{padding:1.45rem 0;border-bottom:1px solid var(--line)}
+.wordmark{font-size:1.45rem;font-weight:730;letter-spacing:-.045em;gap:.6rem}
+.wordmark svg{width:2rem}
+small,footer,.more{font-size:.885rem;color:var(--muted)}
+h1{font-size:clamp(2rem,4vw,2.95rem);letter-spacing:-.05em;line-height:1.08;margin:2rem 0 .6rem}
+p{color:var(--muted);margin:.45rem 0 1.35rem}
+button,input{font:inherit}
+button,summary{cursor:pointer}
+button,a{color:var(--accent);font-weight:590}
+button{border:none;background:transparent;padding:0;font-size:.9rem}
+button:hover,a:hover{text-decoration:underline}
+.files{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.pick{position:relative;border:1px solid #afc3bd;background:white;border-radius:.7rem;padding:1rem;min-width:0;transition:background .15s,border-color .15s;cursor:pointer}
+.pick:hover,.over{background:var(--wash);border-color:var(--accent)}
+.pick:focus-within{outline:3px solid #418c71}
+.pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.pick span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pick b{background:var(--ink);color:white;padding:.25rem .58rem;border-radius:.32rem;font:600 1rem/1.4 monospace}
+.pick strong{font-size:.86rem;color:var(--accent);font-weight:650}
+.split{flex-wrap:wrap;margin:.85rem 0 1.6rem}
+.panel{background:white;overflow:hidden;border:1px solid var(--line);border-radius:.85rem}
+.lead{background:var(--ink);color:white;padding:1.35rem 1.65rem}
+.kicker{font:600 .8rem/1.45 ui-monospace,monospace;letter-spacing:.075rem;color:#90ebcb;text-transform:uppercase}
+h2{margin:.4rem 0;font-size:clamp(1.55rem,3vw,2rem);line-height:1.15;letter-spacing:-.035em;overflow-wrap:anywhere}
+.lead p{color:#d5e2ed;margin:.4rem 0 0;font-size:.95rem;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:left}
+th,td{padding:.72rem 1.65rem;overflow-wrap:anywhere}
+thead{font-size:.86rem;color:var(--muted)}
+tbody tr{border-top:1px solid #e6ecea}
+tbody th{font-weight:500}
+td{font: .96rem/1.5 ui-monospace,Menlo,monospace}
+.changed{background:var(--wash);color:var(--accent)}
+.changed td{font-weight:700}
+.changed th:before{content:"≠ ";font-weight:800}
+@media(prefers-reduced-motion:no-preference){.changed{animation:mark .42s ease-out}@keyframes mark{from{background:#b3e9cf}}}
+#message{padding:1rem 1.65rem;background:#f1f5f4;overflow-wrap:anywhere;color:#425965;font-size:.92rem}
+details{padding:1.1rem 0;color:var(--muted);border-bottom:1px solid var(--line)}
+summary{color:var(--ink);font-weight:580}
+li+li{margin-top:.55rem}
+.bottom{align-items:baseline;flex-wrap:wrap;padding-top:1.3rem}
+footer{margin-top:1.15rem;line-height:1.6}
+[hidden]{display:none!important}
+@media(max-width:640px){
+ .files{grid-template-columns:1fr;gap:.5rem}
+ h1{margin-top:1.3rem}header{padding:.95rem 0}header small{font-size:.76rem}
+ td,th{padding:.72rem .55rem;font-size:.84rem}
+ .lead,#message{padding:1rem}.split{margin-bottom:1rem}
+ .pick{padding:.7rem}.pick strong{font-size:.8rem}
+ .wordmark{font-size:1.25rem}
+}
+</style>
+</head>
+<body>
+<main>
+<header><div class="wordmark"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#122643"/><path d="M7 12H26M7 18H16M7 24H13" stroke="white" stroke-width="3"/><path d="M17 22L21 26L30 16" stroke="#74e9b6" stroke-width="3"/></svg>TradeCheck</div><small>Free · Offline · No uploads</small></header>
+<h1>Where did the backtests diverge?</h1>
+<p>Check one TradingView trades CSV or compare two. Matching uses entry time and direction, even when trade numbers shift.</p>
+<div class="files">
+<label class="pick"><b>A</b><span id="nameA">Baseline CSV</span><strong>Choose file</strong><input type="file" accept=".csv,text/csv" id="fileA" aria-label="Baseline CSV"></label>
+<label class="pick"><b>B</b><span id="nameB">Revised CSV</span><strong>Choose file</strong><input type="file" accept=".csv,text/csv" id="fileB" aria-label="Revised CSV"></label>
+</div>
+<div class="split"><small id="status">Synthetic example</small><button type="button" id="reset">Reset to example</button></div>
+<section class="panel" aria-live="polite" aria-atomic="true">
+<div class="lead"><div class="kicker" id="label"></div><h2 id="result"></h2><p id="why"></p></div>
+<table id="values" hidden><thead><tr><th>Field</th><th>Baseline A</th><th>Revised B</th></tr></thead><tbody></tbody></table>
+<div id="message"></div>
+</section>
+<details>
+<summary>File format and comparison rules</summary>
+<ul>
+<li>Use the Trades or List of Trades CSV from each strategy report, with the same symbol, date range, interval and time zone. Choose English, comma-separated UTF-8 files with matching headers, up to 5 MB each. Excel workbooks are unsupported.</li>
+<li>Required columns are Trade #, Type, Date and time, and Price (optionally with currency). Use YYYY-MM-DD HH:mm or include seconds. Each trade number needs one entry and one exit on the same side. Remove open trades from a copy first.</li>
+<li>Trade numbers pair rows inside each file only. Across files we compare the first difference in entry time, side, entry price, exit time or exit price. Numeric formatting is compared as text. We ignore signals, quantities, fees and P&amp;L.</li>
+<li>An entry time or direction change can appear as a missing or new entry. Simultaneous entries in the same direction need manual review. A match here cannot establish identical strategies, results or causes.</li>
+</ul>
+</details>
+<div class="bottom"><span class="more">Need every difference and a downloadable CSV report?</span><a href="https://mintlink.in/m/rundelta-backtest-csv" target="_blank" rel="noopener noreferrer">RunDelta · ₹999 on MintLink</a></div>
+<footer>TradeCheck is free to use. The same publisher sells RunDelta. Neither tool is affiliated with TradingView. Files are read in this tab only. The store opens only when you follow the link.</footer>
+</main>
+<script id="core">
+'use strict';
+function csv(text) {
+  if (text.includes('\x00')) throw Error('Save the CSV as UTF-8 text.');
+  const records = [];
+  let row = [], value = '', inQuotes = false, ended = false, cells = 0;
+  const source = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n') + '\n';
+  for (let pos = 0; pos < source.length; pos++) {
+    const char = source[pos];
+    if (inQuotes) {
+      if (char !== '"') value += char;
+      else if (source[pos + 1] === '"') {value += '"'; pos++}
+      else {inQuotes = false; ended = true}
+    } else if (char === ',' || char === '\n') {
+      if (++cells > 1200000 || row.length >= 250) throw Error('Too many cells. Use a shorter export.');
+      row.push(value.trim());
+      value = ''; ended = false;
+      if (char === '\n') {
+        if (row.some(Boolean)) records.push(row);
+        row = [];
+      }
+    } else if (char === '"' && !value && !ended) inQuotes = true;
+    else if (ended || char === '"') throw Error('Unexpected quotation mark in the CSV.');
+    else value += char;
+  }
+  if (inQuotes) throw Error('Unclosed quoted cell.');
+  if (records.length < 2) throw Error('Export a header row and at least one closed trade.');
+  return records;
+}
+function stamp(raw) {
+  if (!/^\d{4}-\d\d-\d\d[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(raw)) return '';
+  const clean = raw.replace('T',' ') + (raw.length === 16 ? ':00' : '');
+  const date = new Date(clean.replace(' ','T') + 'Z');
+  return Number.isFinite(+date) && date.toISOString().slice(0,10) === clean.slice(0,10) ? clean : '';
+}
+function inspectCSV(text) {
+  const [header,...body] = csv(text);
+  const columns = header.map(h=>h.toLowerCase().replace(/\s+/g,' '));
+  if (columns.some(h=>!h) || new Set(columns).size !== header.length) throw Error('A header is empty or repeated.');
+  const find = (regex,name) => {
+    const found = columns.findIndex(h=>regex.test(h));
+    if (found === -1) throw Error('Missing '+name+'. Check for an English, comma-separated Trades export.');
+    return found;
+  };
+  const id = find(/^trade\s*(#|number|no\.?)$/,'Trade #');
+  const type = find(/^type$/,'Type');
+  const when = find(/^date (and|&) time$|^date\/time$/,'Date and time');
+  const price = find(/^price( |$)/,'Price');
+  const signal = columns.indexOf('signal');
+  const groups = new Map();
+  body.forEach((row,i)=>{
+    function fail(reason) {throw Error('Record '+(i+2)+'. '+reason)}
+    if (row.length !== header.length) fail('Column count differs from the header.');
+    if (!row[id] || !row[price]) fail('Missing trade number or price.');
+    const parts = /^(entry|exit) (long|short)$/.exec(row[type].toLowerCase());
+    if (!parts) fail('Expected Entry long, Exit long, Entry short or Exit short.');
+    const [,event,side] = parts;
+    if (event==='exit' && signal!==-1 && /^open$/i.test(row[signal])) fail('Remove the open trade from a copy first.');
+    const time = stamp(row[when]);
+    if (!time) fail('Use a valid timestamp such as 2026-01-04 09:30.');
+    const pair = groups.get(row[id]) || {side,number:row[id]};
+    if (pair.side !== side || pair[event]) fail('Trade number reused or side mismatch.');
+    pair[event] = {time, price:row[price]};
+    groups.set(row[id],pair);
+  });
+  const entries = new Map();
+  for (const trade of groups.values()) {
+    if (!trade.entry || !trade.exit) throw Error('Trade #'+trade.number.slice(0,40)+' lacks an entry or exit.');
+    if (trade.exit.time < trade.entry.time) throw Error('An exit precedes its entry. Check timestamps.');
+    const key = trade.entry.time+' '+trade.side;
+    entries.set(key,entries.has(key) ? null : trade);
+  }
+  const duplicates = [...entries.values()].filter(trade=>trade===null).length;
+  return {header,entries,count:groups.size,duplicates};
+}
+function compare(a,b) {
+  if (JSON.stringify(a.header)!==JSON.stringify(b.header)) throw Error('Headers differ. Use the same column names, order and currency.');
+  const keys = [...new Set([...a.entries.keys(),...b.entries.keys()])].sort();
+  const fields = [
+    ['Entry price',r=>r.entry.price], ['Exit time',r=>r.exit.time], ['Exit price',r=>r.exit.price]
+  ];
+  let matched = 0;
+  for (const key of keys) {
+    const x = a.entries.get(key), y = b.entries.get(key);
+    if (x===null || y===null) return {kind:'ambiguous',key,matched};
+    const table = [['Trade #',x?.number,y?.number,false]];
+    for (const [name,get] of fields) {
+      const left = x && get(x), right = y && get(y);
+      table.push([name,left,right,left!==right]);
+    }
+    if (table.some(r=>r[3])) return {kind:!x?'added':!y?'removed':'changed',key,matched,table};
+    matched++;
+  }
+  return {kind:'same',matched};
+}
+</script>
+<script>
+'use strict';
+const select = key=>document.getElementById(key);
+const output = (id,value)=>{select(id).textContent = value};
+const columns = 'Trade #,Type,Date and time,Price INR';
+const demo = id=>[columns,
+  '1,Entry long,2026-01-05 09:30,110',
+  '1,Exit long,2026-01-05 10:00,111',
+  '2,Entry short,2026-01-05 11:30,116',
+  '2,Exit short,2026-01-05 12:15,112',
+  '3,Entry long,2026-01-06 09:30,125',
+  '3,Exit long,2026-01-06 '+(id==='A'?'10:30,128':'10:45,129')
+].join('\n');
+function show(label,result,why,message,rows=[]) {
+  for (const [key,value] of Object.entries({label,result,why,message})) output(key,value);
+  const body = select('values').tBodies[0];
+  body.replaceChildren();
+  for (const [name,x,y,different] of rows) {
+    const row = body.insertRow();
+    const header = document.createElement('th');
+    header.scope = 'row'; header.textContent = name;
+    row.append(header);
+    for (const value of [x,y]) row.insertCell().textContent = value ?? '—';
+    if (different) row.className = 'changed';
+  }
+  select('values').hidden = !rows.length;
+}
+const files = {A:null,B:null};
+let update = 0;
+async function refresh() {
+  const current = ++update;
+  const example = !files.A && !files.B;
+  output('status',example?'Synthetic example · 3 closed trades per file':'Reading local files…');
+  const parsed = {};
+  try {
+    for (const id of ['A','B']) {
+      const file = files[id];
+      output('name'+id,file?.name || (id==='A'?'Baseline CSV':'Revised CSV'));
+      if (!file && !example) continue;
+      try {
+        if (file && (file.size>5000000 || !/\.csv$/i.test(file.name))) throw Error('Choose a .csv file up to 5 MB.');
+        const data = file ? new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()) : demo(id);
+        if (current!==update) return;
+        parsed[id] = inspectCSV(data);
+      } catch (e) {
+        if (current!==update) return;
+        throw Error(id+' · '+(e instanceof TypeError?'Use UTF-8 text.':e.message));
+      }
+    }
+    if (current!==update) return;
+    if (!example) output('status',Object.keys(parsed).map(id=>id+' · '+parsed[id].count+' closed trades').join('   /   '));
+    const {A,B} = parsed;
+    if (!A || !B) {
+      const n = (A||B).duplicates;
+      show('File check',n?'Repeated entries need review':'Closed trades found',
+        n?n+' entry keys have multiple trades in the same direction.':'Each trade number has one entry and one exit.',
+        'Choose the other file to compare. No example data is mixed with your export.');
+      return;
+    }
+    const result = compare(A,B);
+    if (result.kind==='same') {
+      show('Comparison complete','No difference in the checked fields',
+        result.matched+' entry keys matched by time and direction.','Prices and exit times matched. This check ignores quantity, signals, fees and P&L.');
+      return;
+    }
+    const titles = {changed:'First changed trade',added:'First difference · only in B',removed:'First difference · only in A',ambiguous:'Duplicate entries need review'};
+    const note = result.kind==='ambiguous'?'Multiple trades share this entry time and direction. Comparison stopped here rather than guessing a pairing.':
+      result.kind==='changed'?'The highlighted fields differ. Trade numbers help you locate the rows in each source file.':
+      'An entry moved to a different time or direction can look like a missing trade. Check both exports.';
+    show(result.kind==='ambiguous'?'Review required':'First difference',result.key,
+      titles[result.kind]+' · '+result.matched+' earlier '+(result.matched===1?'entry matches':'entries match'),note,result.table);
+  } catch (e) {
+    output('status','Could not finish the check');
+    show('Check the export','This file needs attention',e.message,'See the format rules below. Your source files are unchanged.');
+  }
+}
+for (const id of ['A','B']) {
+  const input = select('file'+id);
+  const area = input.closest('label');
+  input.onchange=()=>{files[id]=input.files[0]||null;area.classList.remove('over');refresh()};
+  area.ondragover=event=>{event.preventDefault();area.classList.add('over')};
+  area.ondragleave=()=>area.classList.remove('over');
+  area.ondrop=event=>{
+    event.preventDefault();area.classList.remove('over');
+    if (!event.dataTransfer.files.length) return;
+    input.value='';files[id]=event.dataTransfer.files[0];refresh();
+  };
+}
+select('reset').onclick=()=>{
+  for (const id of ['A','B']) {files[id]=null;select('file'+id).value=''}
+  refresh();
+};
+refresh();
+</script>
+</body>
+</html>

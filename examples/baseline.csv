@@ -1,0 +1,7 @@
+Trade #,Type,Date and time,Price INR
+1,Entry long,2026-01-05 09:30,110
+1,Exit long,2026-01-05 10:00,111
+2,Entry short,2026-01-05 11:30,116
+2,Exit short,2026-01-05 12:15,112
+3,Entry long,2026-01-06 09:30,125
+3,Exit long,2026-01-06 10:30,128
